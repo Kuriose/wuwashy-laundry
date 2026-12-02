@@ -21,6 +21,7 @@ from .poin import konteks_poin_hadiah, pesanan_aktif, saldo_poin, tautkan_bookin
 from .riwayat import RiwayatPesanan
 from .services import MAKS_ALAMAT, PROVINSI, SERVICES, WILAYAH, rupiah
 
+# Tambah Comment
 KEUNGGULAN = [
     ('fitur-harga.jpg', 'Harga Transparan', 'Setiap hitungan pakaian disaksikan bersama dan tercatat detail di database sistem online.'),
     ('fitur-garansi.jpg', 'Garansi Bersih', 'Kurang puas dengan cucian kami? Kami cuci ulang gratis tanpa biaya tambahan.'),
