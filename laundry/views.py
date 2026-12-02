@@ -9,6 +9,8 @@ from django.http import Http404, HttpResponse
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.decorators import method_decorator
+from django.views import View
 
 from .decorators import admin_required
 from .forms import (EMAIL_SUDAH_ADA, AlamatForm, AnggotaTimForm, BookingForm, EmailLoginForm,
@@ -21,7 +23,6 @@ from .poin import konteks_poin_hadiah, pesanan_aktif, saldo_poin, tautkan_bookin
 from .riwayat import RiwayatPesanan
 from .services import MAKS_ALAMAT, PROVINSI, SERVICES, WILAYAH, rupiah
 
-# Tambah Comment
 KEUNGGULAN = [
     ('fitur-harga.jpg', 'Harga Transparan', 'Setiap hitungan pakaian disaksikan bersama dan tercatat detail di database sistem online.'),
     ('fitur-garansi.jpg', 'Garansi Bersih', 'Kurang puas dengan cucian kami? Kami cuci ulang gratis tanpa biaya tambahan.'),
@@ -238,55 +239,65 @@ def _form_tagihan_awal(b):
     })
 
 
-@admin_required
-def admin_pesanan(request):
+class DaftarPesananView(View):
+    """Dasar untuk lima halaman daftar pesanan admin (Semua/Menunggu/Diproses/Selesai/Dibatalkan).
+
+    OOP - Pewarisan: logika yang sama persis di kelima halaman lama (cek admin, ambil konteks panel,
+    panggil panel.daftar_pesanan(), render template) ditulis sekali saja di sini. Subkelas di bawah
+    hanya mengisi atribut konfigurasi (url_name, judul, subjudul, hint).
+    OOP - Polimorfisme: Django memanggil get() yang SAMA pada objek yang berbeda-beda (AdminPesananView,
+    AdminMenungguView, dst). Hasil render berbeda semata karena atribut kelasnya berbeda, bukan karena
+    ada percabangan if/else di sini -- persis seperti pola PembuatNotifikasi di notifikasi.py.
+    """
+    url_name = 'admin_pesanan'
+    judul = 'Semua Pesanan'
+    subjudul = 'Kelola seluruh pesanan laundry dalam satu tempat.'
+    hint = ''
+
+    @method_decorator(admin_required)
+    def dispatch(self, request, *args, **kwargs):
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request):
+        konteks = {
+            **_konteks_panel(request),
+            **panel.daftar_pesanan(request.GET, self.url_name),
+            'judul': self.judul,
+            'subjudul': self.subjudul,
+        }
+        if self.hint:
+            konteks['hint'] = self.hint
+        return render(request, 'laundry/admin_pesanan.html', konteks)
+
+
+class AdminPesananView(DaftarPesananView):
     """Daftar seluruh pesanan: pencarian, filter periode, dan pembagian halaman."""
-    return render(request, 'laundry/admin_pesanan.html', {
-        **_konteks_panel(request),
-        **panel.daftar_pesanan(request.GET, 'admin_pesanan'),
-        'judul': 'Semua Pesanan', 'subjudul': 'Kelola seluruh pesanan laundry dalam satu tempat.',
-    })
+    # Memakai seluruh nilai bawaan dari DaftarPesananView, tidak perlu override apa pun.
 
 
-@admin_required
-def admin_menunggu(request):
-    return render(request, 'laundry/admin_pesanan.html', {
-        **_konteks_panel(request),
-        **panel.daftar_pesanan(request.GET, 'admin_menunggu'),
-        'judul': 'Menunggu',
-        'subjudul': 'Pantau pesanan dengan status Menunggu.',
-        'hint': 'Penyerahan dicatat saat laundry diterima pelanggan.',
-    })
+class AdminMenungguView(DaftarPesananView):
+    url_name = 'admin_menunggu'
+    judul = 'Menunggu'
+    subjudul = 'Pantau pesanan dengan status Menunggu.'
+    hint = 'Penyerahan dicatat saat laundry diterima pelanggan.'
 
 
-@admin_required
-def admin_diproses(request):
-    return render(request, 'laundry/admin_pesanan.html', {
-        **_konteks_panel(request),
-        **panel.daftar_pesanan(request.GET, 'admin_diproses'),
-        'judul': 'Diproses',
-        'subjudul': 'Pantau pesanan yang sedang dalam proses pencucian.',
-    })
+class AdminDiprosesView(DaftarPesananView):
+    url_name = 'admin_diproses'
+    judul = 'Diproses'
+    subjudul = 'Pantau pesanan yang sedang dalam proses pencucian.'
 
 
-@admin_required
-def admin_selesai(request):
-    return render(request, 'laundry/admin_pesanan.html', {
-        **_konteks_panel(request),
-        **panel.daftar_pesanan(request.GET, 'admin_selesai'),
-        'judul': 'Selesai',
-        'subjudul': 'Daftar pesanan yang telah selesai dikerjakan.',
-    })
+class AdminSelesaiView(DaftarPesananView):
+    url_name = 'admin_selesai'
+    judul = 'Selesai'
+    subjudul = 'Daftar pesanan yang telah selesai dikerjakan.'
 
 
-@admin_required
-def admin_dibatalkan(request):
-    return render(request, 'laundry/admin_pesanan.html', {
-        **_konteks_panel(request),
-        **panel.daftar_pesanan(request.GET, 'admin_dibatalkan'),
-        'judul': 'Dibatalkan',
-        'subjudul': 'Daftar pesanan yang dibatalkan.',
-    })
+class AdminDibatalkanView(DaftarPesananView):
+    url_name = 'admin_dibatalkan'
+    judul = 'Dibatalkan'
+    subjudul = 'Daftar pesanan yang dibatalkan.'
 
 
 @admin_required
