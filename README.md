@@ -152,7 +152,7 @@ Pengunjung yang belum login lalu membuka halaman USER atau ADMIN akan diarahkan 
     ├── forms.py             # form booking, login, signup, akun saya, dan tagihan
     ├── poin.py, services.py # logika poin, katalog layanan, dan hadiah
     ├── panel.py             # data ringkasan untuk panel admin
-    ├── signals.py           # pemberian poin otomatis saat pesanan selesai
+    ├── signals.py           # pemberian poin otomatis saat pesanan selesai; kegagalan notifikasi dicatat di log
     ├── templates/laundry/   # template HTML
     ├── static/laundry/      # CSS dan gambar
     ├── management/commands/ # seed_users, seed_pesanan
@@ -169,8 +169,9 @@ Proyek ini bukan sekadar kumpulan function Django biasa — beberapa bagian logi
 | Kelas | Lokasi | Kenapa dipakai |
 |---|---|---|
 | `PembuatNotifikasi(ABC)` | `laundry/notifikasi.py:24` | Pemanggil (`views.py`, `signals.py`) cukup tahu ada method `.buat()` yang menghasilkan notifikasi. Cara menyusun *isi* pesan (`isi()`) wajib diisi tiap jenis notifikasi lewat `@abstractmethod`, jadi tidak mungkin ada subclass yang lupa mengimplementasikannya — Python akan menolaknya saat class itu dibuat instance-nya.
-| `Laporan(ABC)` | `laundry/laporan.py:45` | Sama polanya: kerangka umum laporan (periode, judul, nama berkas) ada di satu tempat; tiap jenis laporan (Ringkasan, Pendapatan, Rekap, Mingguan) tinggal mengisi `isi()`.
+| `Laporan(ABC)` | `laundry/laporan.py:99` | Sama polanya: kerangka umum laporan (periode, judul, nama berkas) ada di satu tempat; tiap jenis laporan (Ringkasan, Pendapatan, Rekap, Mingguan) tinggal mengisi `isi()`.
 | `Gaya`, `Sel`, `Lembar`, `BukuKerja` | `laundry/ekspor.py` | Detail teknis pustaka `openpyxl` (styling, merge cell, lebar kolom) dibungkus jadi API sederhana, supaya `laporan.py` fokus ke *isi* laporan, bukan cara menulis file `.xlsx`.
+| `PenulisLaporan(ABC)` | `laundry/ekspor.py:186` | Kontrak minimal yang dibutuhkan laporan untuk menulis dirinya ke berkas (`lembar()` dan `simpan()`, keduanya `@abstractmethod`). `BukuKerja` (`.xlsx`) adalah salah satu implementasinya, jadi format lain bisa ditambahkan tanpa mengubah `laporan.py`.
 
 **Alasan:** tanpa abstraksi, setiap tempat yang butuh "buat notifikasi" atau "buat laporan" harus tahu detail lengkap tiap jenisnya — rawan `if/elif` yang membengkak tiap kali ada status atau jenis laporan baru.
 
@@ -178,12 +179,12 @@ Proyek ini bukan sekadar kumpulan function Django biasa — beberapa bagian logi
 
 | Relasi | Lokasi | Kenapa dipakai |
 |---|---|---|
-| `TitikPeta` (abstract model) → `Booking`, `Alamat` | `laundry/models.py:21`, `:47`, `:300` | `Booking` dan `Alamat` sama-sama punya titik koordinat peta dan property `link_peta`. Daripada menulis kolom `latitude`/`longitude` dan logika link Google Maps dua kali, keduanya ditulis sekali di `TitikPeta` (`Meta.abstract = True`, jadi tidak membuat tabel sendiri) lalu diwarisi.
+| `TitikPeta` (abstract model) → `Booking`, `Alamat` | `laundry/models.py:22`, `:48`, `:325` | `Booking` dan `Alamat` sama-sama punya titik koordinat peta dan property `link_peta`. Daripada menulis kolom `latitude`/`longitude` dan logika link Google Maps dua kali, keduanya ditulis sekali di `TitikPeta` (`Meta.abstract = True`, jadi tidak membuat tabel sendiri) lalu diwarisi.
 | `PembuatNotifikasi` → `NotifBerbasisTeks` → `NotifDiterima`, `NotifDijemput`, ... | `laundry/notifikasi.py:53-99` | Mayoritas notifikasi cuma beda judul & templat teks — `NotifBerbasisTeks` menyediakan `isi()` generik berbasis `templat.format(...)`, subclass di bawahnya tinggal mengisi 2-3 atribut.
-| `Laporan` → `LaporanRingkasan`, `LaporanPendapatan`, `LaporanRekap`, `LaporanMingguan` | `laundry/laporan.py:134-210` | Logika bersama (filter pesanan sah, hitung periode) tinggal sekali di induk.
+| `Laporan` → `LaporanRingkasan`, `LaporanPendapatan`, `LaporanRekap`, `LaporanMingguan` | `laundry/laporan.py:157-234` | Logika bersama (periode, nama berkas, kepala halaman) tinggal sekali di induk. Hitungan khusus (status, layanan, harian) diwarisi lewat mixin, mis. `LaporanRingkasan(StatistikStatusMixin, StatistikLayananMixin, Laporan)`.
 | `FormDasar` → `FormProfil` → `ProfilAkunForm`, `UbahKataSandiForm`, `NotifikasiForm` | `laundry/forms.py:224-487` | Validasi dasar form akun ditulis sekali, lalu diwarisi form yang lebih spesifik.
 | `EmailBackend(ModelBackend)` | `laundry/backends.py:5` | Memanfaatkan seluruh mekanisme auth bawaan Django (`user_can_authenticate`, dsb.), cuma mengganti cara mencari user.
-| `TagihanTerkunci(Exception)` | `laundry/models.py:13` | Exception sendiri yang mewarisi `Exception` bawaan Python.
+| `TagihanTerkunci(Exception)` | `laundry/models.py:14` | Exception sendiri yang mewarisi `Exception` bawaan Python.
 
 **Alasan:** sebagian besar kelas di atas "mirip tapi tidak sama" — pewarisan memastikan bagian yang sama ditulis sekali, dan perubahan di induk otomatis berlaku ke semua turunannya.
 
@@ -202,12 +203,44 @@ Proyek ini bukan sekadar kumpulan function Django biasa — beberapa bagian logi
 
 | Contoh | Lokasi | Kenapa dipakai |
 |---|---|---|
-| `TitikPeta.link_peta` (property) | `laundry/models.py:33-40` | Cara menyusun URL Google Maps (format desimal 6 digit, cek dulu apakah titiknya ada) dibungkus di satu property — pemanggil cukup akses `booking.link_peta`, tidak perlu tahu formatnya.
+| `TitikPeta.link_peta` (property) | `laundry/models.py:34-41` | Cara menyusun URL Google Maps (format desimal 6 digit, cek dulu apakah titiknya ada) dibungkus di satu property — pemanggil cukup akses `booking.link_peta`, tidak perlu tahu formatnya.
 | `PembuatNotifikasi._booking`, `NotifSelesai._teks_poin()` | `laundry/notifikasi.py:33`, `:110-113` | Awalan garis bawah (`_`) menandai atribut/method internal yang tidak dimaksudkan diakses dari luar kelas — detail "cara mencari baris poin pesanan ini di `PoinLog`" disembunyikan di satu method kecil.
 | `KotakNotifikasi` | `laundry/kotak_notifikasi.py` | Logika filter, hitung jumlah per kategori, dan pembagian halaman untuk halaman Notifikasi dibungkus jadi satu objek, bukan tersebar sebagai variabel lepas di `views.py`.
 | `RiwayatPesanan` | `laundry/riwayat.py` | Sama polanya untuk halaman Riwayat pesanan pelanggan.
 
 **Alasan:** halaman (`views.py`) jadi lebih pendek dan mudah dibaca karena detail "bagaimana" query/perhitungan dilakukan tersembunyi di dalam kelasnya masing-masing; kalau logikanya perlu diubah, cukup satu tempat yang disentuh.
+
+### Tambahan: Prinsip SOLID
+
+Selain empat pilar di atas, beberapa bagian dirapikan mengikuti prinsip SOLID. Penanda `OOP - SRP/OCP/ISP/DIP` juga ada di komentar kodenya.
+
+| Prinsip | Lokasi | Kenapa dipakai |
+|---|---|---|
+| **SRP** — `_proses_tagihan()` dan `_proses_status()` | `laundry/views.py:282`, `:305` | Aturan form tagihan dan aturan perubahan status pesanan punya alasan berubah yang berbeda, jadi masing-masing dipisah ke satu fungsi. `admin_pesanan_detail()` tinggal memilih yang dipanggil.
+| **SRP** — `Booking.pesan_whatsapp`, `Booking.url_whatsapp_booking` | `laundry/models.py:192`, `:211` | Format pesan WhatsApp ke admin adalah aturan domain, jadi tempatnya di model, bukan di view. `booking()` cukup `redirect(b.url_whatsapp_booking)`.
+| **OCP** — `_AKSI_PESANAN` | `laundry/views.py:337` | Menambah aksi baru di halaman detail pesanan = satu baris di dict + satu fungsi baru, tanpa mengubah `admin_pesanan_detail()`. Tanpa `aksi` yang dikenal, yang dijalankan adalah `_proses_status`.
+| **ISP** — `StatistikStatusMixin`, `StatistikLayananMixin`, `StatistikHarianMixin` | `laundry/laporan.py:45`, `:64`, `:79` | Hitungan khusus per jenis laporan dipisah jadi mixin kecil, sehingga tiap laporan hanya mewarisi yang ia pakai. `LaporanRekap` (`:211`) tidak mewarisi satu pun karena memang tidak membutuhkannya.
+| **DIP** — `PenulisLaporan` dan `Laporan.bangun(pembuat_buku=BukuKerja)` | `laundry/ekspor.py:186`, `laundry/laporan.py:148` | Pembuat berkas laporan diterima lewat parameter dan bisa diganti pemanggil tanpa mengubah `bangun()`. Bawaannya tetap `BukuKerja` (`.xlsx`).
+
+**Alasan:** view dan kelas laporan jadi lebih kecil dan fokus, dan menambah aksi atau jenis laporan tidak memaksa mengubah kode yang sudah berjalan.
+
+## Penanganan error dan logging
+
+Error yang bisa diperkirakan ditangkap secara spesifik (tidak ada `except:` kosong), lalu diubah menjadi pesan ke pengguna, halaman 404, atau catatan log, bukan error 500.
+
+| Lokasi | Yang ditangani | Perilaku |
+|--------|----------------|----------|
+| `laundry/views.py:105` | `IntegrityError` | Dua pendaftaran dengan email sama pada saat bersamaan: ditampilkan sebagai galat pada kolom email. |
+| `laundry/views.py:291` | `TagihanTerkunci` | Tagihan yang sudah dikunci (poin sudah diberikan) ditolak dengan pesan ke admin. |
+| `laundry/views.py:365`, `:463`, `laundry/panel.py:188` | `ValueError`, `TypeError` | Tanggal atau id dari URL/form yang tidak valid menjadi 404 atau nilai kosong. |
+| `laundry/poin.py:60` | `IntegrityError` | Dua proses memberi poin bersamaan: constraint database membatalkan yang kedua dan kejadiannya dicatat di log. |
+| `laundry/signals.py:42` | `Exception` | Notifikasi hanya pelengkap. Bila gagal, pesanan tetap tersimpan dan error dicatat lewat `logger.exception`. Satu-satunya `except Exception` di proyek ini. |
+| `laundry/backends.py:18`, `:22` | `DoesNotExist`, `MultipleObjectsReturned` | Login dengan email yang tidak ada atau ganda ditolak. |
+| `config/settings.py:175`, `:197` | `ImproperlyConfigured` | `WHATSAPP_ADMIN` dan `DJANGO_HSTS_SECONDS` harus berupa angka. Bila tidak, aplikasi menolak berjalan dengan pesan yang jelas. |
+
+Validasi input memakai `ValidationError` (`laundry/forms.py`), akses terlarang memakai `PermissionDenied` (`laundry/decorators.py:19`, tampil sebagai 403), dan perintah seed memakai `CommandError`.
+
+Log aplikasi (logger `laundry`) diatur lewat `LOGGING` di `config/settings.py:204` dan tampil di konsol atau log server.
 
 ## Konfigurasi yang bisa disesuaikan
 
@@ -215,7 +248,7 @@ Dibaca dari environment variable atau file `.env` (contoh: `.env.example`), deng
 
 | Pengaturan | Fungsi |
 |------------|--------|
-| `WHATSAPP_ADMIN` | Nomor WhatsApp tujuan booking, format `62812xxxx` tanpa tanda `+` |
+| `WHATSAPP_ADMIN` | Nomor WhatsApp tujuan booking, format `62812xxxx` tanpa tanda `+`. Harus berisi angka saja, bila tidak aplikasi menolak berjalan |
 | `OUTLET_NAMA`, `OUTLET_KOTA` | Identitas outlet di sidebar panel admin |
 
 Daftar layanan dan harga ada di `SERVICES`, sedangkan katalog hadiah di `HADIAH`, keduanya dalam `laundry/services.py`. Penukaran voucher hadiah belum dibuat.
@@ -374,9 +407,8 @@ Tanpa file `.env`, aplikasi berjalan dalam mode pengembangan (`DEBUG` aktif). Un
 
  Catatan Program:
 
- Catatan Program:
-
 - Dengan `DJANGO_DEBUG=False`, aplikasi menolak berjalan bila `DJANGO_SECRET_KEY` kosong, dan cookie otomatis dibuat aman (HTTPS).
+- `DJANGO_HSTS_SECONDS` (opsional, hanya berlaku saat `DJANGO_DEBUG=False`) harus berupa angka dalam detik. Nilai lain membuat aplikasi menolak berjalan dengan pesan yang jelas.
 - File static dilayani oleh WhiteNoise, tanpa perlu Nginx.
 - Versi Python dikunci lewat `.python-version` (3.12); sebagian besar platform modern membacanya otomatis saat build.
 - SQLite cukup untuk uji coba. Untuk produksi isi `DATABASE_URL` (mis. PostgreSQL) — driver `psycopg2-binary` sudah termasuk di `requirements.txt`.
