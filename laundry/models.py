@@ -1,6 +1,7 @@
 import random
 from datetime import timedelta
 from decimal import Decimal
+from urllib.parse import quote
 
 from django.conf import settings
 from django.db import models, transaction
@@ -186,6 +187,30 @@ class Booking(TitikPeta):
     def penyerahan(self):
         # Form booking saat ini hanya menyediakan penjemputan (alamat wajib diisi).
         return 'Jemput & antar'
+
+    @property
+    def pesan_whatsapp(self):
+        """Teks pesan WhatsApp ke admin saat pelanggan baru saja booking.
+
+        OOP - SRP: format pesan ini adalah aturan domain ("begini cara menyapa admin soal pesanan
+        baru"), jadi tempatnya di model bersama logika Booking lainnya, bukan di view.
+        """
+        return (
+            'Halo WuWashy Laundry! Saya ingin booking jemput cucian.\n\n'
+            f'No. Resi: {self.resi}\n'
+            f'Nama: {self.nama}\n'
+            f'WhatsApp: {self.whatsapp}\n'
+            f'Layanan: {self.get_layanan_display()}\n'
+            f'Jumlah pakaian: {self.berat.normalize():f} pcs\n'
+            f'Alamat: {self.alamat}\n'
+            + (f'Titik peta: {self.link_peta}\n' if self.punya_titik else '')
+            + f'Catatan: {self.catatan or "-"}'
+        )
+
+    @property
+    def url_whatsapp_booking(self):
+        """Tautan wa.me siap-klik ke admin, berisi pesan_whatsapp di atas."""
+        return f'https://wa.me/{settings.WHATSAPP_ADMIN}?text={quote(self.pesan_whatsapp)}'
 
     def __str__(self):
         return f'{self.resi} - {self.nama}'

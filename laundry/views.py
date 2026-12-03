@@ -1,5 +1,4 @@
 from datetime import date
-from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib import messages
@@ -66,18 +65,7 @@ def booking(request):
             b = form.save(commit=False)
             tautkan_booking(b, request.user)
             b.save()
-            pesan = (
-                'Halo WuWashy Laundry! Saya ingin booking jemput cucian.\n\n'
-                f'No. Resi: {b.resi}\n'
-                f'Nama: {b.nama}\n'
-                f'WhatsApp: {b.whatsapp}\n'
-                f'Layanan: {b.get_layanan_display()}\n'
-                f'Jumlah pakaian: {b.berat.normalize():f} pcs\n'
-                f'Alamat: {b.alamat}\n'
-                + (f'Titik peta: {b.link_peta}\n' if b.punya_titik else '')
-                + f'Catatan: {b.catatan or "-"}'
-            )
-            return redirect(f'https://wa.me/{settings.WHATSAPP_ADMIN}?text={quote(pesan)}')
+            return redirect(b.url_whatsapp_booking)
     else:
         awal = {}
         if request.GET.get('layanan'):
