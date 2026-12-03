@@ -4,7 +4,6 @@ from urllib.parse import quote
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, views as auth_views
-from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,7 +11,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
 
-from .decorators import admin_required
+from .decorators import admin_required, user_required
 from .forms import (EMAIL_SUDAH_ADA, AlamatForm, AnggotaTimForm, BookingForm, EmailLoginForm,
                     NotifikasiForm, ProfilAkunForm, SignUpForm, TagihanForm, UbahKataSandiForm)
 from . import laporan, panel, tim
@@ -147,13 +146,10 @@ def _konteks_dasar(user, role):
     }
 
 
-@login_required
+@user_required
 def dashboard(request):
-    """Pintu masuk setelah login: USER melihat dashboard pelanggan, ADMIN diarahkan ke panel admin."""
+    """Dashboard pelanggan setelah login (ADMIN sudah dialihkan ke panel admin oleh @user_required)."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
-
     poin = saldo_poin(request.user.pk)
     return render(request, 'laundry/dashboard.html', {
         **_konteks_dasar(request.user, role),
@@ -166,12 +162,10 @@ def dashboard(request):
     })
 
 
-@login_required
+@user_required
 def pesanan_saya(request):
     """Pesanan aktif milik pelanggan: tahap pengerjaan, estimasi selesai, alamat, dan calon poin."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
     return render(request, 'laundry/pesanan_saya.html', {
         **_konteks_dasar(request.user, role),
         **konteks_pesanan_saya(request.user, request.GET.get('tab', '')),
@@ -179,12 +173,10 @@ def pesanan_saya(request):
     })
 
 
-@login_required
+@user_required
 def poin_hadiah(request):
     """Saldo poin, progres menuju voucher, katalog hadiah, dan riwayat poin pelanggan."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
     return render(request, 'laundry/poin_hadiah.html', {
         **_konteks_dasar(request.user, role),
         **konteks_poin_hadiah(request.user, request.GET.get('tab', '')),
@@ -423,13 +415,10 @@ def admin_anggota_edit(request, pk):
     return _halaman_anggota(request, get_object_or_404(AnggotaTim, pk=pk))
 
 
-@login_required
+@user_required
 def akun_saya(request):
     """Halaman "Akun saya": lihat dan ubah data pribadi, kontak, dan alamat antar-jemput."""
-    profil = Profile.untuk(request.user)
-    if profil.is_admin:
-        return redirect('admin_dashboard')
-
+    role = Profile.untuk(request.user).role
     form = ProfilAkunForm(request.POST if request.method == 'POST' else None, user=request.user)
     if request.method == 'POST' and form.is_valid():
         form.simpan()
@@ -438,7 +427,7 @@ def akun_saya(request):
 
     poin = saldo_poin(request.user.pk)
     return render(request, 'laundry/akun_saya.html', {
-        **_konteks_dasar(request.user, profil.role),
+        **_konteks_dasar(request.user, role),
         'form': form,
         'poin': poin,
         'poin_persen': min(100, poin * 100 // POIN_TARGET),
@@ -448,12 +437,10 @@ def akun_saya(request):
     })
 
 
-@login_required
+@user_required
 def cari_pesanan(request):
     """Pencarian nomor pesanan di header dashboard (hanya pesanan milik akun yang login, semua status)."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
     q = request.GET.get('q', '').strip().lstrip('#').strip()
     hasil = []
     if q:
@@ -474,12 +461,10 @@ def _ambil_alamat(queryset, mentah):
         return None
 
 
-@login_required
+@user_required
 def alamat_saya(request):
     """Halaman "Alamat saya": daftar alamat tersimpan + form tambah/ubah. Hanya menyentuh alamat milik akun sendiri."""
-    profil = Profile.untuk(request.user)
-    if profil.is_admin:
-        return redirect('admin_dashboard')
+    role = Profile.untuk(request.user).role
     milik = Alamat.objects.filter(user=request.user)
 
     if request.method == 'POST':
@@ -513,7 +498,7 @@ def alamat_saya(request):
 
     daftar = list(milik)
     return render(request, 'laundry/alamat_saya.html', {
-        **_konteks_dasar(request.user, profil.role),
+        **_konteks_dasar(request.user, role),
         'form': form,
         'sedang_ubah': sedang_ubah,
         'daftar_alamat': daftar,
@@ -525,12 +510,10 @@ def alamat_saya(request):
     })
 
 
-@login_required
+@user_required
 def riwayat_pesanan(request):
     """Halaman "Riwayat pesanan": pesanan selesai/dibatalkan + ringkasan, filter, dan pembagian halaman."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
     riwayat = RiwayatPesanan(request.user, request.GET)
     return render(request, 'laundry/riwayat_pesanan.html', {
         **_konteks_dasar(request.user, role),
@@ -540,13 +523,10 @@ def riwayat_pesanan(request):
     })
 
 
-@login_required
+@user_required
 def pengaturan(request):
     """Halaman \"Pengaturan\": ganti kata sandi dan preferensi notifikasi."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
-
     aksi = request.POST.get('aksi') if request.method == 'POST' else None
 
     # Inisialisasi kedua form; hanya form yang disubmit yang diberi data POST
@@ -583,12 +563,10 @@ def pengaturan(request):
         'whatsapp_admin': settings.WHATSAPP_ADMIN,
     })
 
-@login_required
+@user_required
 def notifikasi(request):
     """Halaman "Notifikasi": kabar pesanan, poin, dan hadiah milik pelanggan + filter dan tandai semua dibaca."""
     role = Profile.untuk(request.user).role
-    if role == Profile.Role.ADMIN:
-        return redirect('admin_dashboard')
     kotak = KotakNotifikasi(request.user, request.GET)
     if request.method == 'POST' and request.POST.get('aksi') == 'tandai_semua':
         jumlah = kotak.tandai_semua_dibaca()
