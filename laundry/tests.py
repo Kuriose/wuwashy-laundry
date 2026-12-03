@@ -687,8 +687,8 @@ class PoinHadiahTests(TestCase):
 
     def test_katalog_hadiah_urut_poin_dan_berisi_ewallet_dan_gratis_laundry(self):
         from .services import HADIAH
-        self.assertEqual([h['poin'] for h in HADIAH], sorted(h['poin'] for h in HADIAH))
-        keys = {h['key'] for h in HADIAH}
+        self.assertEqual([h.poin for h in HADIAH], sorted(h.poin for h in HADIAH))
+        keys = {h.key for h in HADIAH}
         self.assertTrue({'dana-10000', 'gopay-10000', 'gratis-laundry'} <= keys)
         self.client.force_login(self.user)
         r = self.client.get(self.url)

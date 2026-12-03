@@ -77,7 +77,7 @@ class Laporan(ABC):
 
     def per_layanan(self):
         """[(nama layanan, jumlah pesanan, total berat, pendapatan)] untuk semua layanan."""
-        hasil = OrderedDict((s['key'], [s['nama'], 0, 0.0, 0]) for s in SERVICES)
+        hasil = OrderedDict((s.key, [s.nama, 0, 0.0, 0]) for s in SERVICES)
         for b in self.pesanan:
             r = hasil.setdefault(b.layanan, [b.nama_layanan, 0, 0.0, 0])
             r[1] += 1

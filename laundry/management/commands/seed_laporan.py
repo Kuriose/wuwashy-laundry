@@ -61,7 +61,7 @@ class Command(BaseCommand):
                 b = Booking.objects.create(
                     nama=rnd.choice(NAMA),
                     whatsapp='0812' + ''.join(rnd.choice('0123456789') for _ in range(8)),
-                    layanan=layanan['key'],
+                    layanan=layanan.key,
                     berat=Decimal(rnd.randint(2, 16)) / 2,
                     alamat=f'{rnd.choice(JALAN)} No. {rnd.randint(1, 99)}, Samarinda',
                     catatan=PENANDA,

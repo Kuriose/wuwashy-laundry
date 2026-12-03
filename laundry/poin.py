@@ -63,8 +63,14 @@ def pesanan_aktif(user):
 
 def konteks_poin_hadiah(user, tab=''):
     saldo = saldo_poin(user.pk)
+    # `bisa`/`kurang` bergantung pada saldo si pengguna yang login, jadi tidak statis per hadiah dan
+    # tidak bisa ditaruh sebagai property di kelas Hadiah (lihat §1.4b rencana refactor) -- tetap
+    # dibangun manual di sini sebagai dict per baris, bentuknya persis sama seperti sebelumnya supaya
+    # template dan context key (mis. `target['key']`) tidak perlu berubah.
     hadiah = [
-        {**h, 'poin_fmt': rupiah(h['poin']), 'bisa': saldo >= h['poin'], 'kurang': max(0, h['poin'] - saldo)}
+        {'key': h.key, 'nama': h.nama, 'poin': h.poin, 'poin_fmt': h.poin_fmt,
+         'warna': h.warna, 'jenis': h.jenis, 'deskripsi': h.deskripsi,
+         'bisa': saldo >= h.poin, 'kurang': max(0, h.poin - saldo)}
         for h in HADIAH
     ]
     bisa = [h for h in hadiah if h['bisa']]

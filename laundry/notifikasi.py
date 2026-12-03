@@ -151,11 +151,11 @@ class NotifHadiah(PembuatNotifikasi):
         self._hadiah, self._saldo = hadiah, saldo
 
     def isi(self):
-        nama = self._hadiah['nama']
-        teks = f"Saldo {self._saldo} poinmu cukup untuk {nama[:1].lower()}{nama[1:]} ({self._hadiah['poin']} poin)."
-        berikut = next((h for h in HADIAH if h['poin'] > self._saldo), None)
+        nama = self._hadiah.nama
+        teks = f"Saldo {self._saldo} poinmu cukup untuk {nama[:1].lower()}{nama[1:]} ({self._hadiah.poin} poin)."
+        berikut = next((h for h in HADIAH if h.poin > self._saldo), None)
         if berikut:
-            teks += f" {berikut['nama']} perlu {berikut['poin'] - self._saldo} poin lagi."
+            teks += f" {berikut.nama} perlu {berikut.poin - self._saldo} poin lagi."
         return teks
 
     @classmethod
@@ -202,7 +202,7 @@ def kirim_notifikasi_poin(booking):
         return []
     dibuat = [NotifPoinMasuk(booking, log).buat()]
     sebelum = log.saldo - log.jumlah
-    tercapai = [h for h in HADIAH if sebelum < h['poin'] <= log.saldo]
+    tercapai = [h for h in HADIAH if sebelum < h.poin <= log.saldo]
     if tercapai:
         dibuat.append(NotifHadiah(booking, tercapai[-1], log.saldo).buat())
     return dibuat

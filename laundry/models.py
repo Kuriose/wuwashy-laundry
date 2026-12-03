@@ -7,7 +7,7 @@ from django.db import models, transaction
 from django.db.models import Q
 from django.template.defaultfilters import date as format_tanggal
 from django.utils import timezone
-from .services import CHOICES, LAYANAN, PROVINSI, hitung_poin, normalisasi_wa, rupiah, wa_lokal
+from .services import CHOICES, PROVINSI, hitung_poin, layanan_dari, normalisasi_wa, rupiah, wa_lokal
 
 
 class TagihanTerkunci(Exception):
@@ -115,7 +115,7 @@ class Booking(TitikPeta):
 
     @property
     def nama_layanan(self):
-        return LAYANAN.get(self.layanan, {}).get('nama', self.layanan)
+        return layanan_dari(self.layanan).nama
 
     @property
     def berat_efektif(self):
@@ -125,7 +125,7 @@ class Booking(TitikPeta):
     @property
     def dasar(self):
         """Harga layanan x berat (belum termasuk koreksi)."""
-        harga = LAYANAN.get(self.layanan, {}).get('harga', 0)
+        harga = layanan_dari(self.layanan).harga
         return int(Decimal(harga) * Decimal(str(self.berat_efektif)))
 
     @property
@@ -166,16 +166,16 @@ class Booking(TitikPeta):
 
     @property
     def harga_satuan_fmt(self):
-        return rupiah(LAYANAN.get(self.layanan, {}).get('harga', 0))
+        return rupiah(layanan_dari(self.layanan).harga)
 
     @property
     def satuan(self):
-        return LAYANAN.get(self.layanan, {}).get('satuan', 'pcs')
+        return layanan_dari(self.layanan).satuan
 
     @property
     def estimasi_selesai(self):
         """Perkiraan waktu selesai = waktu pesan + lama pengerjaan layanan."""
-        return self.dibuat + timedelta(hours=LAYANAN.get(self.layanan, {}).get('jam', 48))
+        return self.dibuat + timedelta(hours=layanan_dari(self.layanan).jam)
 
     @property
     def poin(self):

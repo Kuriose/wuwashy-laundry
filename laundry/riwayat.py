@@ -33,7 +33,7 @@ class RiwayatPesanan:
 
     @property
     def pilihan_layanan(self):
-        return [(kode, s['nama']) for kode, s in LAYANAN.items()]
+        return [(kode, s.nama) for kode, s in LAYANAN.items()]
 
     @property
     def ada_filter(self):
@@ -43,7 +43,7 @@ class RiwayatPesanan:
     def _terfilter(self):
         qs = self._semua
         if self.cari:
-            kode_cocok = [kode for kode, s in LAYANAN.items() if self.cari.lower() in s['nama'].lower()]
+            kode_cocok = [kode for kode, s in LAYANAN.items() if self.cari.lower() in s.nama.lower()]
             qs = qs.filter(Q(resi__icontains=self.cari) | Q(layanan__in=kode_cocok))
         if self.layanan:
             qs = qs.filter(layanan=self.layanan)

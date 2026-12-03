@@ -39,10 +39,9 @@ TESTIMONI = [
 
 def home(request):
     """Landing page satu halaman: Home, About, Services, dan Outlet Kami."""
-    layanan = [{**s, 'harga_fmt': rupiah(s['harga'])} for s in SERVICES]
     return render(request, 'laundry/home.html', {
         'testimoni': TESTIMONI,
-        'layanan': layanan,
+        'layanan': SERVICES,
         'keunggulan': KEUNGGULAN,
     })
 
@@ -153,7 +152,7 @@ def dashboard(request):
     poin = saldo_poin(request.user.pk)
     return render(request, 'laundry/dashboard.html', {
         **_konteks_dasar(request.user, role),
-        'layanan': [{**s, 'harga_fmt': rupiah(s['harga'])} for s in SERVICES],
+        'layanan': SERVICES,
         'poin': poin,
         'poin_target': rupiah(POIN_TARGET),
         'poin_persen': min(100, poin * 100 // POIN_TARGET),
