@@ -350,7 +350,7 @@ class PanelRingkasanTests(TestCase):
         self.assertEqual(panel.skala_sumbu(7000), [8000, 6000, 4000, 2000, 0])
 
     def test_data_kosong_tidak_error(self):
-        r = panel.ringkasan()
+        r = panel.RingkasanDashboard().ringkasan()
         self.assertEqual(r['stat']['total'], '0')
         self.assertEqual(r['stat']['tingkat'], '0,0')
         self.assertTrue(r['donut']['gradien'].startswith('conic-gradient(#e3e8f3'))
@@ -361,7 +361,7 @@ class PanelRingkasanTests(TestCase):
                           ('selesai', 3), ('dibatalkan', 1)):
             for _ in range(n):
                 buat_booking(status=status)
-        r = panel.ringkasan()
+        r = panel.RingkasanDashboard().ringkasan()
         self.assertEqual(r['stat']['total'], '10')
         self.assertEqual(r['jml'], {'menunggu': '2', 'diproses': '2', 'siap': '2', 'selesai': '3', 'dibatalkan': '1'})
         self.assertEqual(r['stat']['aktif'], '6')          # menunggu + diproses + siap
@@ -372,12 +372,13 @@ class PanelRingkasanTests(TestCase):
 
     def test_donut_satu_status_penuh(self):
         buat_booking(status='selesai')
-        self.assertEqual(panel.ringkasan()['donut']['gradien'], 'conic-gradient(#ccff48 0.00% 100.00%)')
+        r = panel.RingkasanDashboard().ringkasan()
+        self.assertEqual(r['donut']['gradien'], 'conic-gradient(#ccff48 0.00% 100.00%)')
 
     def test_batang_harian_sampai_hari_ini(self):
         buat_booking()
         buat_booking()
-        r = panel.ringkasan()
+        r = panel.RingkasanDashboard().ringkasan()
         hari_ini = timezone.localdate().day
         self.assertEqual(len(r['batang']), hari_ini)
         self.assertEqual(r['batang'][-1]['jumlah'], 2)
@@ -386,7 +387,7 @@ class PanelRingkasanTests(TestCase):
     def test_pesanan_terbaru_maksimal_lima_urut_terbaru(self):
         for i in range(7):
             buat_booking(nama=f'Pelanggan {i}')
-        r = panel.ringkasan()
+        r = panel.RingkasanDashboard().ringkasan()
         self.assertEqual(len(r['terbaru']), 5)
         self.assertEqual(r['terbaru'][0]['nama'], 'Pelanggan 6')
         self.assertEqual(r['jumlah_semua'], '7')

@@ -190,7 +190,7 @@ def admin_dashboard(request):
     konteks = _konteks_dasar(request.user, Profile.Role.ADMIN)
     return render(request, 'laundry/admin_dashboard.html', {
         **konteks,
-        **panel.ringkasan(),
+        **panel.RingkasanDashboard().ringkasan(),
         'email': request.user.email,
         'outlet_nama': settings.OUTLET_NAMA,
         'outlet_kota': settings.OUTLET_KOTA,
@@ -235,7 +235,7 @@ class DaftarPesananView(View):
     """Dasar untuk lima halaman daftar pesanan admin (Semua/Menunggu/Diproses/Selesai/Dibatalkan).
 
     OOP - Pewarisan: logika yang sama persis di kelima halaman lama (cek admin, ambil konteks panel,
-    panggil panel.daftar_pesanan(), render template) ditulis sekali saja di sini. Subkelas di bawah
+    panggil panel.DaftarPesananAdmin(...).konteks(), render template) ditulis sekali saja di sini. Subkelas di bawah
     hanya mengisi atribut konfigurasi (url_name, judul, subjudul, hint).
     OOP - Polimorfisme: Django memanggil get() yang SAMA pada objek yang berbeda-beda (AdminPesananView,
     AdminMenungguView, dst). Hasil render berbeda semata karena atribut kelasnya berbeda, bukan karena
@@ -253,7 +253,7 @@ class DaftarPesananView(View):
     def get(self, request):
         konteks = {
             **_konteks_panel(request),
-            **panel.daftar_pesanan(request.GET, self.url_name),
+            **panel.DaftarPesananAdmin(request.GET, self.url_name).konteks(),
             'judul': self.judul,
             'subjudul': self.subjudul,
         }

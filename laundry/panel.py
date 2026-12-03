@@ -1,4 +1,11 @@
-"""Data ringkasan untuk dashboard admin (view tetap tipis, logika hitung di sini)."""
+"""Data ringkasan untuk dashboard admin (view tetap tipis, logika hitung di sini).
+
+OOP - Enkapsulasi: dua halaman terberat di panel admin (Ringkasan dan Daftar Pesanan) dulunya
+berupa fungsi tunggal yang menerima parameter (sekarang / params, url_name, sekarang) lalu
+mengopernya ke banyak langkah internal. RingkasanDashboard dan DaftarPesananAdmin membungkus
+parameter itu jadi atribut instance sekali di __init__; pemanggil (view) hanya perlu tahu satu
+method publik per kelas (ringkasan() dan konteks()), sama seperti pola RiwayatPesanan/KotakNotifikasi.
+"""
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
 import calendar
@@ -66,74 +73,92 @@ def hitung_sidebar():
     return {'semua': rupiah(sum(jumlah.values())), **{k: rupiah(v) for k, v in jumlah.items()}}
 
 
-def ringkasan(sekarang=None):
-    sekarang = timezone.localtime(sekarang or timezone.now())
-    awal_hari = sekarang.replace(hour=0, minute=0, second=0, microsecond=0)
-    awal_bulan = awal_hari.replace(day=1)
+class RingkasanDashboard:
+    """Data untuk halaman utama Panel Admin: kartu statistik, grafik volume harian, donut status,
+    dan daftar pesanan terbaru.
 
-    semua = Booking.objects.all()
-    bulan = semua.filter(dibuat__gte=awal_bulan)
+    OOP - Enkapsulasi: `sekarang` dan seluruh query turunannya (awal hari, awal bulan, queryset
+    bulan berjalan) sebelumnya menjadi parameter yang dioper ke banyak baris kode di satu fungsi
+    panjang. Di sini semuanya tersimpan sekali sebagai atribut instance (_sekarang, _semua, _bulan).
+    OOP - Abstraksi: pemanggil (admin_dashboard) tidak perlu paham proses hitung gradien donut atau
+    skala sumbu grafik; cukup panggil method publik ringkasan() dan pakai dict yang dikembalikan.
+    """
 
-    # --- kartu statistik, grafik, donut: periode bulan berjalan ---
-    jml = _hitung_kelompok(bulan)
-    total = sum(jml.values())
-    aktif = jml['menunggu'] + jml['diproses'] + jml['siap']
-    tingkat = jml['selesai'] * 100 / total if total else 0
+    def __init__(self, sekarang=None):
+        self._sekarang = timezone.localtime(sekarang or timezone.now())
+        self._awal_hari = self._sekarang.replace(hour=0, minute=0, second=0, microsecond=0)
+        self._awal_bulan = self._awal_hari.replace(day=1)
+        self._semua = Booking.objects.all()
+        self._bulan = self._semua.filter(dibuat__gte=self._awal_bulan)
 
-    # --- grafik volume harian (tanggal 1 s.d. hari ini) ---
-    per_hari = {
-        r['hari']: r['n']
-        for r in bulan.annotate(hari=TruncDate('dibuat')).order_by().values('hari').annotate(n=Count('id'))
-    }
-    tanggal = [date(sekarang.year, sekarang.month, d) for d in range(1, sekarang.day + 1)]
-    nilai = [per_hari.get(t, 0) for t in tanggal]
-    sumbu = skala_sumbu(max(nilai))
-    puncak = sumbu[0] or 1
-    batang = [
-        {'tanggal': t, 'jumlah': n, 'persen': round(n * 100 / puncak)}
-        for t, n in zip(tanggal, nilai)
-    ]
+    def ringkasan(self):
+        """Dict siap pakai sebagai context template halaman admin_dashboard."""
+        # --- kartu statistik, grafik, donut: periode bulan berjalan ---
+        jml = _hitung_kelompok(self._bulan)
+        total = sum(jml.values())
+        aktif = jml['menunggu'] + jml['diproses'] + jml['siap']
+        tingkat = jml['selesai'] * 100 / total if total else 0
 
-    # --- sidebar: seluruh waktu ---
-    semua_jml = _hitung_kelompok(semua)
+        batang, sumbu = self._batang_dan_sumbu()
+        semua_jml = _hitung_kelompok(self._semua)  # sidebar: seluruh waktu
+        terbaru = self._terbaru()
 
-    terbaru = [
-        {
-            'pk': b.pk, 'resi': b.resi, 'nama': b.nama, 'whatsapp': b.whatsapp,
-            'tanggal': timezone.localtime(b.dibuat), 'layanan': b.nama_layanan,
-            'total': rupiah(b.total), 'penyerahan': b.penyerahan,
-            'status_key': kelompok_status(b.status)[0], 'status_label': kelompok_status(b.status)[1],
+        return {
+            'sekarang': self._sekarang,
+            'awal_bulan': self._awal_bulan,
+            'stat': {
+                'total': rupiah(total),
+                'masuk_hari_ini': rupiah(self._bulan.filter(dibuat__gte=self._awal_hari).count()),
+                'aktif': rupiah(aktif),
+                'selesai': rupiah(jml['selesai']),
+                'selesai_hari_ini': rupiah(self._semua.filter(status='selesai', diperbarui__gte=self._awal_hari).count()),
+                'tingkat': _desimal(tingkat),
+            },
+            'jml': {k: rupiah(v) for k, v in jml.items()},
+            'jumlah_siap': jml['siap'],
+            'donut': {
+                'gradien': _gradien_donut(jml, total),
+                'legenda': [
+                    {'label': label, 'jumlah': rupiah(jml[key]), 'warna': warna}
+                    for key, label, _, warna in KELOMPOK
+                ],
+            },
+            'batang': batang,
+            'sumbu': sumbu,
+            'sidebar': {'semua': rupiah(sum(semua_jml.values())), **{k: rupiah(v) for k, v in semua_jml.items()}},
+            'terbaru': terbaru,
+            'jumlah_terbaru': len(terbaru),
+            'jumlah_semua': rupiah(sum(semua_jml.values())),
         }
-        for b in semua.order_by('-dibuat', '-id')[:5]
-    ]
 
-    return {
-        'sekarang': sekarang,
-        'awal_bulan': awal_bulan,
-        'stat': {
-            'total': rupiah(total),
-            'masuk_hari_ini': rupiah(bulan.filter(dibuat__gte=awal_hari).count()),
-            'aktif': rupiah(aktif),
-            'selesai': rupiah(jml['selesai']),
-            'selesai_hari_ini': rupiah(semua.filter(status='selesai', diperbarui__gte=awal_hari).count()),
-            'tingkat': _desimal(tingkat),
-        },
-        'jml': {k: rupiah(v) for k, v in jml.items()},
-        'jumlah_siap': jml['siap'],
-        'donut': {
-            'gradien': _gradien_donut(jml, total),
-            'legenda': [
-                {'label': label, 'jumlah': rupiah(jml[key]), 'warna': warna}
-                for key, label, _, warna in KELOMPOK
-            ],
-        },
-        'batang': batang,
-        'sumbu': sumbu,
-        'sidebar': {'semua': rupiah(sum(semua_jml.values())), **{k: rupiah(v) for k, v in semua_jml.items()}},
-        'terbaru': terbaru,
-        'jumlah_terbaru': len(terbaru),
-        'jumlah_semua': rupiah(sum(semua_jml.values())),
-    }
+    # ---------- bagian-bagian ringkasan() ----------
+    def _batang_dan_sumbu(self):
+        """Grafik volume harian (tanggal 1 s.d. hari ini) + skala sumbu Y-nya."""
+        per_hari = {
+            r['hari']: r['n']
+            for r in self._bulan.annotate(hari=TruncDate('dibuat')).order_by().values('hari').annotate(n=Count('id'))
+        }
+        tanggal = [date(self._sekarang.year, self._sekarang.month, d) for d in range(1, self._sekarang.day + 1)]
+        nilai = [per_hari.get(t, 0) for t in tanggal]
+        sumbu = skala_sumbu(max(nilai))
+        puncak = sumbu[0] or 1
+        batang = [
+            {'tanggal': t, 'jumlah': n, 'persen': round(n * 100 / puncak)}
+            for t, n in zip(tanggal, nilai)
+        ]
+        return batang, sumbu
+
+    def _terbaru(self):
+        """Lima pesanan terbaru (seluruh waktu), untuk kartu "Pesanan terbaru"."""
+        return [
+            {
+                'pk': b.pk, 'resi': b.resi, 'nama': b.nama, 'whatsapp': b.whatsapp,
+                'tanggal': timezone.localtime(b.dibuat), 'layanan': b.nama_layanan,
+                'total': rupiah(b.total), 'penyerahan': b.penyerahan,
+                'status_key': kelompok_status(b.status)[0], 'status_label': kelompok_status(b.status)[1],
+            }
+            for b in self._semua.order_by('-dibuat', '-id')[:5]
+        ]
 
 
 # ─────────────────────────────────────── DAFTAR PESANAN ───────────────────────
@@ -195,75 +220,104 @@ def _qs(**kw):
     return urlencode({k: v for k, v in kw.items() if v})
 
 
-def daftar_pesanan(params, url_name='admin_pesanan', sekarang=None):
-    """Data halaman daftar pesanan.
+class DaftarPesananAdmin:
+    """Data untuk halaman daftar pesanan admin (Semua/Menunggu/Diproses/Selesai/Dibatalkan):
+    pencarian, filter periode, dan pembagian halaman.
 
-    url_name menentukan filter status: None = semua, ('menunggu',) = hanya menunggu, dst.
-    Bawaan periode: bulan berjalan. Tanggal rusak diabaikan.
+    OOP - Enkapsulasi: `params` (dari request.GET), `url_name` (penentu filter status), dan
+    `sekarang` sebelumnya dioper sebagai tiga parameter terpisah yang harus "dibawa" ke setiap
+    langkah (baca filter, susun query, bangun tautan halaman). Di sini ketiganya dibaca dan
+    divalidasi sekali saja di __init__ menjadi atribut instance; pemanggil (view) hanya perlu
+    tahu satu method publik: konteks().
+
+    url_name menentukan filter status lewat STATUS_HALAMAN: None = semua, ('menunggu',) = hanya
+    menunggu, dst. Bawaan periode: bulan berjalan. Tanggal rusak (tidak valid) diabaikan.
     """
-    sekarang  = timezone.localtime(sekarang or timezone.now())
-    hari_ini  = sekarang.date()
-    bulan_ini = hari_ini.replace(day=1)
-    zona      = timezone.get_current_timezone()
-    filter_status = STATUS_HALAMAN.get(url_name)
+    PER_HALAMAN = 8
 
-    q           = (params.get('q') or '').strip()[:100]
-    semua_waktu = params.get('periode') == 'semua'
-    dari_in     = _tanggal(params.get('dari'))
-    sampai_in   = _tanggal(params.get('sampai'))
+    def __init__(self, params, url_name='admin_pesanan', sekarang=None):
+        self._sekarang = timezone.localtime(sekarang or timezone.now())
+        self._hari_ini = self._sekarang.date()
+        self._bulan_ini = self._hari_ini.replace(day=1)
+        self._zona = timezone.get_current_timezone()
+        self._filter_status = STATUS_HALAMAN.get(url_name)
 
-    if semua_waktu:
-        dari = sampai = None
-    else:
-        dari, sampai = dari_in or bulan_ini, sampai_in or hari_ini
-        if dari > sampai:
-            dari, sampai = sampai, dari
-    periode_kustom = semua_waktu or bool(dari_in or sampai_in)
+        self._hal = params.get('hal')
+        self._q = (params.get('q') or '').strip()[:100]
+        self._semua_waktu = params.get('periode') == 'semua'
+        dari_in = _tanggal(params.get('dari'))
+        sampai_in = _tanggal(params.get('sampai'))
+        if self._semua_waktu:
+            self._dari = self._sampai = None
+        else:
+            self._dari, self._sampai = dari_in or self._bulan_ini, sampai_in or self._hari_ini
+            if self._dari > self._sampai:
+                self._dari, self._sampai = self._sampai, self._dari
+        self._periode_kustom = self._semua_waktu or bool(dari_in or sampai_in)
 
-    qs = Booking.objects.all()
-    if filter_status:
-        qs = qs.filter(status__in=filter_status)
-    if dari:
-        qs = qs.filter(dibuat__gte=timezone.make_aware(datetime.combine(dari, time.min), zona))
-    if sampai:
-        qs = qs.filter(dibuat__lt=timezone.make_aware(datetime.combine(sampai + timedelta(days=1), time.min), zona))
-    if q:
-        cocok = Q(resi__icontains=q) | Q(nama__icontains=q)
-        for nomor in _kandidat_wa(q): cocok |= Q(whatsapp__contains=nomor)
-        qs = qs.filter(cocok)
-    qs = qs.order_by('-dibuat', '-id')
+    # ---------- query ----------
+    def _terfilter(self):
+        qs = Booking.objects.all()
+        if self._filter_status:
+            qs = qs.filter(status__in=self._filter_status)
+        if self._dari:
+            qs = qs.filter(dibuat__gte=timezone.make_aware(datetime.combine(self._dari, time.min), self._zona))
+        if self._sampai:
+            qs = qs.filter(dibuat__lt=timezone.make_aware(
+                datetime.combine(self._sampai + timedelta(days=1), time.min), self._zona))
+        if self._q:
+            cocok = Q(resi__icontains=self._q) | Q(nama__icontains=self._q)
+            for nomor in _kandidat_wa(self._q):
+                cocok |= Q(whatsapp__contains=nomor)
+            qs = qs.filter(cocok)
+        return qs.order_by('-dibuat', '-id')
 
-    halaman   = Paginator(qs, PER_HALAMAN).get_page(params.get('hal'))
-    paginator = halaman.paginator
+    # ---------- tautan halaman (mempertahankan filter q + periode) ----------
+    @property
+    def _dasar(self):
+        dasar = {'q': self._q}
+        if self._semua_waktu:
+            dasar['periode'] = 'semua'
+        elif self._periode_kustom:
+            dasar.update(dari=self._dari.isoformat(), sampai=self._sampai.isoformat())
+        return dasar
 
-    dasar = {'q': q}
-    if semua_waktu:       dasar['periode'] = 'semua'
-    elif periode_kustom:  dasar.update(dari=dari.isoformat(), sampai=sampai.isoformat())
+    def _nomor_halaman(self, halaman):
+        dasar = self._dasar
+        nomor = []
+        for n in halaman.paginator.get_elided_page_range(halaman.number, on_each_side=2, on_ends=1):
+            if n == Paginator.ELLIPSIS:
+                nomor.append({'titik': True})
+            else:
+                nomor.append({'n': n, 'url': '?' + _qs(**dasar, hal=n if n > 1 else ''), 'aktif': n == halaman.number})
+        return nomor
 
-    nomor = []
-    for n in paginator.get_elided_page_range(halaman.number, on_each_side=2, on_ends=1):
-        if n == Paginator.ELLIPSIS: nomor.append({'titik': True})
-        else: nomor.append({'n': n, 'url': '?'+_qs(**dasar, hal=n if n>1 else ''), 'aktif': n==halaman.number})
+    # ---------- konteks siap pakai untuk template ----------
+    def konteks(self):
+        """Dict siap pakai sebagai context template halaman daftar pesanan."""
+        halaman = Paginator(self._terfilter(), self.PER_HALAMAN).get_page(self._hal)
+        paginator = halaman.paginator
+        dasar = self._dasar
 
-    return {
-        'q': q, 'dari': dari, 'sampai': sampai, 'semua_waktu': semua_waktu,
-        'label_periode': label_periode(dari, sampai),
-        'filter_aktif': bool(q) or periode_kustom,
-        'periode_hidden': [(k,v) for k,v in dasar.items() if k!='q'],
-        'qs_bulan_ini':   _qs(q=q),
-        'qs_semua_waktu': _qs(q=q, periode='semua'),
-        'baris':  [_baris(b) for b in halaman.object_list],
-        'halaman': halaman,
-        'jumlah':  rupiah(paginator.count),
-        'mulai':   halaman.start_index() if paginator.count else 0,
-        'akhir':   halaman.end_index()   if paginator.count else 0,
-        'nomor':   nomor,
-        'url_sebelumnya': '?'+_qs(**dasar, hal=halaman.number-1 if halaman.number>2 else '') if halaman.has_previous() else '',
-        'url_berikutnya': '?'+_qs(**dasar, hal=halaman.number+1) if halaman.has_next() else '',
-        'sekarang': sekarang,
-        'masuk_hari_ini': rupiah(Booking.objects.filter(
-            dibuat__gte=timezone.make_aware(datetime.combine(hari_ini, time.min), zona)).count()),
-    }
+        return {
+            'q': self._q, 'dari': self._dari, 'sampai': self._sampai, 'semua_waktu': self._semua_waktu,
+            'label_periode': label_periode(self._dari, self._sampai),
+            'filter_aktif': bool(self._q) or self._periode_kustom,
+            'periode_hidden': [(k, v) for k, v in dasar.items() if k != 'q'],
+            'qs_bulan_ini': _qs(q=self._q),
+            'qs_semua_waktu': _qs(q=self._q, periode='semua'),
+            'baris': [_baris(b) for b in halaman.object_list],
+            'halaman': halaman,
+            'jumlah': rupiah(paginator.count),
+            'mulai': halaman.start_index() if paginator.count else 0,
+            'akhir': halaman.end_index() if paginator.count else 0,
+            'nomor': self._nomor_halaman(halaman),
+            'url_sebelumnya': '?' + _qs(**dasar, hal=halaman.number - 1 if halaman.number > 2 else '') if halaman.has_previous() else '',
+            'url_berikutnya': '?' + _qs(**dasar, hal=halaman.number + 1) if halaman.has_next() else '',
+            'sekarang': self._sekarang,
+            'masuk_hari_ini': rupiah(Booking.objects.filter(
+                dibuat__gte=timezone.make_aware(datetime.combine(self._hari_ini, time.min), self._zona)).count()),
+        }
 
 
 # ─────────────────────────────────────── LAPORAN TERSIMPAN ───────────────────
