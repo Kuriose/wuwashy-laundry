@@ -279,6 +279,64 @@ class AdminDibatalkanView(DaftarPesananView):
     subjudul = 'Daftar pesanan yang dibatalkan.'
 
 
+def _proses_tagihan(request, b):
+    """Validasi & terapkan form tagihan (berat timbang + koreksi harga).
+
+    OOP - SRP: satu fungsi, satu alasan berubah ("aturan form tagihan"), dipisah dari _proses_status.
+    """
+    form = TagihanForm(request.POST)
+    if not form.is_valid():
+        return render(request, 'laundry/admin_pesanan_detail.html', _konteks_detail(request, b, form))
+    sudah_dapat_poin = PoinLog.objects.filter(booking=b, jumlah__gt=0).exists()
+    try:
+        b.terapkan_tagihan(form.cleaned_data['berat_final'], form.cleaned_data['koreksi_harga'],
+                           form.cleaned_data['catatan_koreksi'].strip())
+    except TagihanTerkunci as e:
+        messages.error(request, str(e))
+    else:
+        pesan = f'Tagihan {b.resi} diperbarui: Rp {b.total_fmt}.'
+        log = PoinLog.objects.filter(booking=b, jumlah__gt=0).first()
+        if log and not sudah_dapat_poin:
+            pesan += f' +{log.jumlah} poin masuk ke {b.user.email}.'
+        messages.success(request, pesan)
+    return redirect('admin_pesanan_detail', pk=b.pk)
+
+
+def _proses_status(request, b):
+    """Validasi & terapkan perubahan status pesanan.
+
+    OOP - SRP: alasan berubahnya ("aturan status pesanan") berbeda total dari _proses_tagihan,
+    jadi dipisah jadi fungsinya sendiri.
+    """
+    baru = request.POST.get('status', '')
+    if baru not in dict(Booking.STATUS):
+        messages.error(request, 'Status tidak dikenal. Pilih salah satu dari daftar.')
+    elif baru == b.status:
+        messages.info(request, 'Status tidak berubah.')
+    else:
+        sudah_dapat_poin = PoinLog.objects.filter(booking=b, jumlah__gt=0).exists()
+        b.status = baru
+        b.save()
+        pesan = f'Status pesanan {b.resi} diubah menjadi {b.get_status_display()}.'
+        if baru == 'selesai':
+            log = PoinLog.objects.filter(booking=b, jumlah__gt=0).first()
+            if log and not sudah_dapat_poin:
+                pesan += f' +{log.jumlah} poin masuk ke {b.user.email} (saldo {log.saldo}).'
+            elif log:
+                pesan += ' Poin pesanan ini sudah pernah diberikan, tidak ditambah lagi.'
+            elif b.user_id:
+                pesan += ' Total pesanan terlalu kecil untuk mendapat poin.'
+            else:
+                pesan += ' Pesanan tamu tanpa akun, tidak ada poin yang diberikan.'
+        messages.success(request, pesan)
+    return redirect('admin_pesanan_detail', pk=b.pk)
+
+
+# OOP - OCP: menambah aksi baru = tambah 1 baris di sini + 1 fungsi baru, TANPA mengubah
+# admin_pesanan_detail() di bawah ini sama sekali.
+_AKSI_PESANAN = {'tagihan': _proses_tagihan}
+
+
 @admin_required
 def admin_pesanan_detail(request, pk):
     """Detail satu pesanan + form ubah status + form tagihan (berat timbang & koreksi harga).
@@ -286,49 +344,9 @@ def admin_pesanan_detail(request, pk):
     Keduanya memakai .save() lewat model agar signal pemberi poin dan notifikasi ikut jalan.
     """
     b = get_object_or_404(Booking.objects.select_related('user'), pk=pk)
-
-    if request.method == 'POST' and request.POST.get('aksi') == 'tagihan':
-        form = TagihanForm(request.POST)
-        if form.is_valid():
-            sudah_dapat_poin = PoinLog.objects.filter(booking=b, jumlah__gt=0).exists()
-            try:
-                b.terapkan_tagihan(form.cleaned_data['berat_final'], form.cleaned_data['koreksi_harga'],
-                                   form.cleaned_data['catatan_koreksi'].strip())
-            except TagihanTerkunci as e:
-                messages.error(request, str(e))
-            else:
-                pesan = f'Tagihan {b.resi} diperbarui: Rp {b.total_fmt}.'
-                log = PoinLog.objects.filter(booking=b, jumlah__gt=0).first()
-                if log and not sudah_dapat_poin:
-                    pesan += f' +{log.jumlah} poin masuk ke {b.user.email}.'
-                messages.success(request, pesan)
-            return redirect('admin_pesanan_detail', pk=b.pk)
-        return render(request, 'laundry/admin_pesanan_detail.html', _konteks_detail(request, b, form))
-
     if request.method == 'POST':
-        baru = request.POST.get('status', '')
-        if baru not in dict(Booking.STATUS):
-            messages.error(request, 'Status tidak dikenal. Pilih salah satu dari daftar.')
-        elif baru == b.status:
-            messages.info(request, 'Status tidak berubah.')
-        else:
-            sudah_dapat_poin = PoinLog.objects.filter(booking=b, jumlah__gt=0).exists()
-            b.status = baru
-            b.save()
-            pesan = f'Status pesanan {b.resi} diubah menjadi {b.get_status_display()}.'
-            if baru == 'selesai':
-                log = PoinLog.objects.filter(booking=b, jumlah__gt=0).first()
-                if log and not sudah_dapat_poin:
-                    pesan += f' +{log.jumlah} poin masuk ke {b.user.email} (saldo {log.saldo}).'
-                elif log:
-                    pesan += ' Poin pesanan ini sudah pernah diberikan, tidak ditambah lagi.'
-                elif b.user_id:
-                    pesan += ' Total pesanan terlalu kecil untuk mendapat poin.'
-                else:
-                    pesan += ' Pesanan tamu tanpa akun, tidak ada poin yang diberikan.'
-            messages.success(request, pesan)
-        return redirect('admin_pesanan_detail', pk=b.pk)
-
+        tangani = _AKSI_PESANAN.get(request.POST.get('aksi'), _proses_status)
+        return tangani(request, b)
     return render(request, 'laundry/admin_pesanan_detail.html', _konteks_detail(request, b, _form_tagihan_awal(b)))
 
 
