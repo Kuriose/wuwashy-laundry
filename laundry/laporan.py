@@ -42,38 +42,27 @@ def _tgl(b):
     return _lokal(b.dibuat).date()
 
 
-class Laporan(ABC):
-    """Kerangka satu laporan: satu berkas .xlsx berisi satu atau beberapa sheet."""
+class StatistikStatusMixin:
+    """Dibutuhkan laporan yang menghitung status pesanan (mis. berapa yang selesai/dibatalkan).
 
-    jenis = ''
-    judul = ''
+    OOP - ISP: dipisah dari Laporan supaya laporan yang tidak butuh ini (mis. LaporanRekap) tidak
+    ikut mewarisi method yang tidak pernah ia pakai.
+    """
 
-    def __init__(self, pesanan, dari, sampai, outlet='WuWashy Laundry', dibuat=None):
-        self.pesanan = list(pesanan)
-        self.dari, self.sampai = dari, sampai
-        self.outlet = outlet
-        self.dibuat = dibuat or datetime.now()
-
-    # ---- bahan hitung bersama ----
     @property
     def sah(self):
         """Pesanan yang menghasilkan pendapatan: yang sudah selesai."""
         return [b for b in self.pesanan if b.status == 'selesai']
 
-    @property
-    def periode_teks(self):
-        if self.dari == self.sampai:
-            return tgl_id(self.dari)
-        return f'{tgl_id(self.dari)} – {tgl_id(self.sampai)}'
+    def per_status(self):
+        hasil = OrderedDict((k, 0) for k in STATUS)
+        for b in self.pesanan:
+            hasil[b.status] = hasil.get(b.status, 0) + 1
+        return [(STATUS.get(k, k), n) for k, n in hasil.items()]
 
-    @property
-    def nama_berkas(self):
-        return f'wuwashy-{self.jenis}-{self.dari.isoformat()}_{self.sampai.isoformat()}.xlsx'
 
-    def hari(self):
-        """Semua tanggal dalam periode (berurutan)."""
-        n = (self.sampai - self.dari).days + 1
-        return [self.dari + timedelta(days=i) for i in range(max(n, 0))]
+class StatistikLayananMixin:
+    """Dibutuhkan laporan yang merinci data per jenis layanan."""
 
     def per_layanan(self):
         """[(nama layanan, jumlah pesanan, total berat, pendapatan)] untuk semua layanan."""
@@ -86,11 +75,14 @@ class Laporan(ABC):
                 r[3] += b.total
         return [tuple(r) for r in hasil.values()]
 
-    def per_status(self):
-        hasil = OrderedDict((k, 0) for k in STATUS)
-        for b in self.pesanan:
-            hasil[b.status] = hasil.get(b.status, 0) + 1
-        return [(STATUS.get(k, k), n) for k, n in hasil.items()]
+
+class StatistikHarianMixin:
+    """Dibutuhkan laporan yang merinci data per hari."""
+
+    def hari(self):
+        """Semua tanggal dalam periode (berurutan)."""
+        n = (self.sampai - self.dari).days + 1
+        return [self.dari + timedelta(days=i) for i in range(max(n, 0))]
 
     def per_hari(self):
         """{tanggal: [pesanan masuk, pesanan selesai, pendapatan]}."""
@@ -102,6 +94,34 @@ class Laporan(ABC):
                 r[1] += 1
                 r[2] += b.total
         return hasil
+
+
+class Laporan(ABC):
+    """Kerangka satu laporan: satu berkas .xlsx berisi satu atau beberapa sheet.
+
+    Hanya menyimpan hal yang BENAR-BENAR dipakai semua jenis laporan (identitas, kepala halaman,
+    helper tabel generik). Kebutuhan hitung data yang spesifik per jenis laporan (status, layanan,
+    harian) ada di mixin StatistikXMixin -- subclass tinggal mewarisi yang ia perlukan saja.
+    """
+
+    jenis = ''
+    judul = ''
+
+    def __init__(self, pesanan, dari, sampai, outlet='WuWashy Laundry', dibuat=None):
+        self.pesanan = list(pesanan)
+        self.dari, self.sampai = dari, sampai
+        self.outlet = outlet
+        self.dibuat = dibuat or datetime.now()
+
+    @property
+    def periode_teks(self):
+        if self.dari == self.sampai:
+            return tgl_id(self.dari)
+        return f'{tgl_id(self.dari)} – {tgl_id(self.sampai)}'
+
+    @property
+    def nama_berkas(self):
+        return f'wuwashy-{self.jenis}-{self.dari.isoformat()}_{self.sampai.isoformat()}.xlsx'
 
     # ---- potongan lembar yang dipakai ulang ----
     def kepala(self, lembar, judul, kolom):
@@ -131,7 +151,7 @@ class Laporan(ABC):
         return buku.simpan()
 
 
-class LaporanRingkasan(Laporan):
+class LaporanRingkasan(StatistikStatusMixin, StatistikLayananMixin, Laporan):
     jenis, judul = 'ringkasan', 'Ringkasan operasional'
 
     def isi(self, buku):
@@ -164,7 +184,7 @@ class LaporanRingkasan(Laporan):
                           (sum(r[2] for r in layanan), Gaya.TOTAL_ANGKA), (sum(r[3] for r in layanan), Gaya.TOTAL_RUPIAH)])
 
 
-class LaporanPendapatan(Laporan):
+class LaporanPendapatan(StatistikHarianMixin, StatistikLayananMixin, Laporan):
     jenis, judul = 'pendapatan', 'Laporan pendapatan'
 
     def isi(self, buku):
@@ -186,6 +206,7 @@ class LaporanPendapatan(Laporan):
 
 
 class LaporanRekap(Laporan):
+    """Tidak perlu mixin statistik apa pun -- lihat isi(): hanya memakai kepala() dari Laporan."""
     jenis, judul = 'rekap', 'Rekap pesanan'
 
     def isi(self, buku):
@@ -207,7 +228,7 @@ class LaporanRekap(Laporan):
         l.bekukan(nomor_header, 1)
 
 
-class LaporanMingguan(Laporan):
+class LaporanMingguan(StatistikLayananMixin, StatistikHarianMixin, Laporan):
     jenis, judul = 'mingguan', 'Kinerja layanan mingguan'
 
     def isi(self, buku):
