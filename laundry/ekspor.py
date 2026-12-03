@@ -10,6 +10,7 @@ OOP - Abstraksi: pemanggil memilih gaya lewat nama (Gaya.HEADER, Gaya.RUPIAH, ..
 import io
 import re
 import zipfile
+from abc import ABC, abstractmethod
 from datetime import date, datetime
 from decimal import Decimal
 from xml.sax.saxutils import escape
@@ -182,7 +183,24 @@ class Lembar:
         return ''.join(bagian)
 
 
-class BukuKerja:
+class PenulisLaporan(ABC):
+    """Abstraksi yang dibutuhkan Laporan untuk menuliskan dirinya ke suatu berkas -- apa pun
+    teknologi penyimpanannya (xlsx hari ini, mungkin csv/pdf nanti).
+
+    OOP - Abstraksi & Dependency Inversion: Laporan (laporan.py) bergantung ke sini, BUKAN ke
+    BukuKerja secara langsung. BukuKerja kebetulan adalah satu implementasi dari abstraksi ini.
+    """
+
+    @abstractmethod
+    def lembar(self, nama):
+        """Tambah satu sheet baru, kembalikan objek Lembar-nya."""
+
+    @abstractmethod
+    def simpan(self):
+        """Kembalikan isi berkas jadi (bytes)."""
+
+
+class BukuKerja(PenulisLaporan):
     """Satu berkas .xlsx berisi satu atau lebih Lembar."""
 
     def __init__(self):

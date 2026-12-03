@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 from django.utils import timezone
 
-from .ekspor import BukuKerja, Gaya, Sel
+from .ekspor import BukuKerja, Gaya, PenulisLaporan, Sel
 from .services import SERVICES
 
 NAMA_BULAN = ('', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus',
@@ -145,8 +145,11 @@ class Laporan(ABC):
     def isi(self, buku):
         """Isi `buku` (BukuKerja) dengan sheet milik laporan ini."""
 
-    def bangun(self):
-        buku = BukuKerja()
+    def bangun(self, pembuat_buku=BukuKerja):
+        """`pembuat_buku`: class yang akan dipakai untuk menulis laporan (default: BukuKerja/.xlsx).
+        Bisa diganti pemanggil tanpa mengubah fungsi ini -- itulah Dependency Inversion.
+        """
+        buku = pembuat_buku()
         self.isi(buku)
         return buku.simpan()
 
