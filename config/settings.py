@@ -171,6 +171,8 @@ SILENCED_SYSTEM_CHECKS = ['mail.E001']
 
 # Nomor WhatsApp admin laundry (format internasional tanpa +)
 WHATSAPP_ADMIN = os.environ.get('WHATSAPP_ADMIN', '6282150444113')
+if not WHATSAPP_ADMIN.isdigit():
+    raise ImproperlyConfigured('WHATSAPP_ADMIN harus berisi angka saja, format 62812xxxx tanpa tanda +.')
 
 # Autentikasi: login dengan email (laundry.backends) + username (untuk /admin/)
 AUTHENTICATION_BACKENDS = [
@@ -192,4 +194,17 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = os.environ.get('DJANGO_SSL_REDIRECT', 'True').lower() in ('1', 'true', 'yes')
-    SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0'))  # naikkan setelah HTTPS stabil
+    try:
+        SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0'))  # naikkan setelah HTTPS stabil
+    except ValueError:
+        raise ImproperlyConfigured('DJANGO_HSTS_SECONDS harus berupa angka (detik), mis. 0 atau 31536000.')
+
+
+# Log aplikasi (error yang ditangkap di kode tercatat di sini) tampil di terminal / log server.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'ringkas': {'format': '[{levelname}] {name}: {message}', 'style': '{'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'ringkas'}},
+    'loggers': {'laundry': {'handlers': ['console'], 'level': 'INFO'}},
+}

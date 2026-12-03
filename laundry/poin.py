@@ -1,10 +1,14 @@
 """Logika poin & penautan pesanan ke akun (view dan signal tetap tipis)."""
+import logging
+
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
 
 from .models import Booking, PoinLog, Profile
 from .services import HADIAH, hitung_poin, normalisasi_wa, rupiah
+
+logger = logging.getLogger(__name__)
 
 
 def saldo_poin(user_id):
@@ -54,6 +58,7 @@ def catat_poin_pesanan(booking):
                 keterangan='Pesanan selesai',
             )
     except IntegrityError:  # dua proses menyimpan bersamaan; yang kedua dibatalkan oleh constraint
+        logger.info('Poin pesanan %s sudah dicatat proses lain; dilewati.', booking.pk)
         return None
 
 
@@ -69,8 +74,8 @@ def konteks_poin_hadiah(user, tab=''):
     # template dan context key (mis. `target['key']`) tidak perlu berubah.
     hadiah = [
         {'key': h.key, 'nama': h.nama, 'poin': h.poin, 'poin_fmt': h.poin_fmt,
-         'warna': h.warna, 'jenis': h.jenis, 'deskripsi': h.deskripsi,
-         'bisa': saldo >= h.poin, 'kurang': max(0, h.poin - saldo)}
+        'warna': h.warna, 'jenis': h.jenis, 'deskripsi': h.deskripsi,
+        'bisa': saldo >= h.poin, 'kurang': max(0, h.poin - saldo)}
         for h in HADIAH
     ]
     bisa = [h for h in hadiah if h['bisa']]
